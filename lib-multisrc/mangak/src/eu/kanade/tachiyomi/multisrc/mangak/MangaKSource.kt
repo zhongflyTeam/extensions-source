@@ -20,8 +20,6 @@ import keiyoushi.utils.firstInstanceOrNull
 import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
@@ -158,22 +156,20 @@ abstract class MangaKSource :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val memoId = manga.memo["id"]?.stringOrNull
-        val title = if (fetchDetails || memoId == null) {
-            async {
-                fetchTitle(getMangaUrl(manga)) ?: throw Exception("Could not find manga details")
-            }
-        } else {
-            null
-        }
-        val chapterList = if (fetchChapters) {
-            async { fetchChaptersByApiId(memoId ?: title!!.await().id) }
-        } else {
-            null
-        }
+        val resolved = if (memoId == null) (fetchTitle(getMangaUrl(manga)) ?: throw Exception("Could not find manga details")) else null
 
-        SMangaUpdate(title?.await()?.toSManga(includeTags, manga.url) ?: manga, chapterList?.await() ?: chapters)
+        return SMangaUpdate(
+            manga = {
+                when {
+                    resolved != null -> resolved.toSManga(includeTags, manga.url)
+                    fetchDetails -> (fetchTitle(getMangaUrl(manga)) ?: throw Exception("Could not find manga details")).toSManga(includeTags, manga.url)
+                    else -> manga
+                }
+            },
+            chapters = { if (fetchChapters) fetchChaptersByApiId(memoId ?: resolved!!.id) else chapters },
+        )
     }
 
     private suspend fun fetchTitle(url: String): InitialMangaDto? = client.get(url, Fetch.DOCUMENT)

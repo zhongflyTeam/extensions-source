@@ -219,19 +219,17 @@ abstract class Procomic :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         // Entries added by the app-API versions have no type, which the chapter list needs.
-        val details = if (fetchDetails || "type" !in manga.memo) {
-            async { client.get(apiUrl("content", manga.url.toInt()), Fetch.XHR).parseAs<ContentDto>().toDetails(siteHost) }
+        val details = if (fetchDetails || (fetchChapters && "type" !in manga.memo)) {
+            client.get(apiUrl("content", manga.url.toInt()), Fetch.XHR).parseAs<ContentDto>().toDetails(siteHost)
         } else {
             null
         }
-        val chapterList = if (fetchChapters) {
-            async { getChapterList(if ("type" in manga.memo) manga else details!!.await()) }
-        } else {
-            null
-        }
-        SMangaUpdate(details?.await() ?: manga, chapterList?.await() ?: chapters)
+        return SMangaUpdate(
+            manga = { details ?: manga },
+            chapters = { if (fetchChapters) getChapterList(if ("type" in manga.memo) manga else details!!) else chapters },
+        )
     }
 
     private suspend fun getChapterList(manga: SManga): List<SChapter> {

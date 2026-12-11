@@ -13,8 +13,6 @@ import keiyoushi.source.model.SMangaUpdate
 import keiyoushi.utils.intOrNull
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.stringOrNull
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -54,15 +52,14 @@ abstract class ArabToons : KeiSource() {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val slug = manga.slug
         val knownId = manga.memo["mangaId"]?.intOrNull
-        val details = if (fetchDetails || knownId == null) async { getDetails(slug).mangaDetails } else null
-        val id = knownId ?: details!!.await().id
-        val chapterList = if (fetchChapters) async { fetchChapterList(id, slug) } else null
-
-        details?.await()?.applyTo(manga, baseUrl)
-        SMangaUpdate(manga, chapterList?.await() ?: chapters)
+        val details = if (fetchDetails || (fetchChapters && knownId == null)) getDetails(slug).mangaDetails else null
+        return SMangaUpdate(
+            manga = { details?.applyTo(manga, baseUrl) ?: manga },
+            chapters = { if (fetchChapters) fetchChapterList(knownId ?: details!!.id, slug) else chapters },
+        )
     }
 
     private suspend fun fetchChapterList(id: Int, slug: String): List<SChapter> {

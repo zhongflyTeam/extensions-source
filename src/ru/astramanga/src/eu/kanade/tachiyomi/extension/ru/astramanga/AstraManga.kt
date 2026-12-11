@@ -110,39 +110,43 @@ abstract class AstraManga : KeiSource() {
     ): SMangaUpdate {
         val slug = manga.url
 
-        val mangaNew = if (fetchDetails || manga.memo["id"]?.string.isNullOrBlank()) {
+        val needsId = manga.memo["id"]?.string.isNullOrBlank()
+        val details = if (fetchDetails || (fetchChapters && needsId)) {
             client.get("$apiUrl/titles/$slug", Fetch.XHR).parseAs<TitleDetailResponse>().data.toSMangaDetails(mediaUrl)
         } else {
-            manga
+            null
         }
 
-        val chaptersNew = if (fetchChapters) {
-            val titleId = mangaNew.memo["id"]!!.string
-            val branches = client.get("$apiUrl/titles/$titleId/branches", Fetch.XHR)
-                .parseAs<BranchesResponse>().data.branches
+        return SMangaUpdate(
+            manga = { details ?: manga },
+            chapters = {
+                if (fetchChapters) {
+                    val titleId = (details ?: manga).memo["id"]!!.string
+                    val branches = client.get("$apiUrl/titles/$titleId/branches", Fetch.XHR)
+                        .parseAs<BranchesResponse>().data.branches
 
-            coroutineScope {
-                branches.map { branch ->
-                    async {
-                        val pageSize = branch.countChapters?.takeIf { it > 0 } ?: 0
-                        val totalPages = ceil(pageSize.toDouble() / CHAPTERS_PAGE_SIZE).toInt().coerceAtLeast(1)
-
-                        (1..totalPages).map { page ->
+                    coroutineScope {
+                        branches.map { branch ->
                             async {
-                                val url = "$apiUrl/branches/${branch.id}/chapters?page=$page&page_size=$CHAPTERS_PAGE_SIZE"
-                                client.get(url, Fetch.XHR).parseAs<ChaptersResponse>().data.items
-                            }
-                        }.awaitAll().flatten().map { it.toSChapter(slug, branch.name) }
-                    }
-                }.awaitAll().flatten().sortedWith(
-                    compareByDescending<SChapter> { it.chapterNumber }.thenByDescending { it.dateUpload },
-                )
-            }
-        } else {
-            chapters
-        }
+                                val pageSize = branch.countChapters?.takeIf { it > 0 } ?: 0
+                                val totalPages = ceil(pageSize.toDouble() / CHAPTERS_PAGE_SIZE).toInt().coerceAtLeast(1)
 
-        return SMangaUpdate(mangaNew, chaptersNew)
+                                (1..totalPages).map { page ->
+                                    async {
+                                        val url = "$apiUrl/branches/${branch.id}/chapters?page=$page&page_size=$CHAPTERS_PAGE_SIZE"
+                                        client.get(url, Fetch.XHR).parseAs<ChaptersResponse>().data.items
+                                    }
+                                }.awaitAll().flatten().map { it.toSChapter(slug, branch.name) }
+                            }
+                        }.awaitAll().flatten().sortedWith(
+                            compareByDescending<SChapter> { it.chapterNumber }.thenByDescending { it.dateUpload },
+                        )
+                    }
+                } else {
+                    chapters
+                }
+            },
+        )
     }
 
     override fun getMangaUrl(manga: SManga): String = "$baseUrl/manga/${manga.url}"

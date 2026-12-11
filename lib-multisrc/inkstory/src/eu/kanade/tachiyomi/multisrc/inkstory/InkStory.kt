@@ -22,8 +22,6 @@ import keiyoushi.utils.getPreferencesLazy
 import keiyoushi.utils.parseAs
 import keiyoushi.utils.string
 import keiyoushi.utils.toJsonElement
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
@@ -129,15 +127,17 @@ abstract class InkStory :
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = coroutineScope {
+    ): SMangaUpdate {
         val bookId = manga.memo["id"]?.string
-        val details = async {
-            if (fetchDetails || bookId == null) (getBook(manga.url) ?: throw Exception(NOT_FOUND)).toSMangaDetails(prefTitleLanguage) else null
+        val resolved = if (bookId == null || fetchDetails) {
+            (getBook(manga.url) ?: throw Exception(NOT_FOUND)).toSMangaDetails(prefTitleLanguage)
+        } else {
+            null
         }
-        val chapterList = async {
-            if (fetchChapters) getChapters(manga.url, bookId ?: details.await()!!.memo["id"]!!.string) else chapters
-        }
-        SMangaUpdate(details.await() ?: manga, chapterList.await())
+        return SMangaUpdate(
+            manga = { resolved ?: manga },
+            chapters = { if (fetchChapters) getChapters(manga.url, bookId ?: resolved!!.memo["id"]!!.string) else chapters },
+        )
     }
 
     private suspend fun getChapters(slug: String, bookId: String): List<SChapter> {
